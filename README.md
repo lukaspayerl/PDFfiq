@@ -2,9 +2,9 @@
 
 ### One workspace. Every document. Total control.
 
-PDFfiq is a free, minimalistic, and open-source desktop document workspace for Windows.
+PDFfiq is a free, minimalistic and open-source desktop document workspace for Windows.
 
-Import, combine, organize, annotate, and export PDF documents in one modern application—100% locally without subscriptions or cloud storage.
+Import, combine, organize, annotate and export PDF documents in one modern application - 100% locally without subscriptions or cloud storage.
 
 ## Download PDFfiq
 
@@ -71,24 +71,8 @@ Your PDF documents and `.pdffiq` projects are never uploaded to an external clou
 - Pillow
 - PyInstaller
 
-## Development status
+## Usage & License
 
-PDFfiq is under active development.
+PDFfiq is free to download, use and modify.
 
-Some advanced features are not yet available, including direct in-place editing of pre-existing native PDF text, interactive image resize handles, full multi-step undo/redo, and complete Word-style layout reconstruction.
-
-## Contributing
-
-PDFfiq welcomes contributions, bug reports, and feature suggestions.
-
-Feel free to fork the project and submit pull requests.
-
-## License
-
-PDFfiq is free and open-source software licensed under the
-GNU Affero General Public License v3.0 or later
-(AGPL-3.0-or-later).
-
-See the [LICENSE](LICENSE) file for the complete license terms.
-
-Third-party dependencies (such as PyMuPDF and PySide6) remain subject to their respective licenses.
+This project uses open-source third-party libraries (including PyMuPDF under AGPL-3.0 and PySide6 under LGPL-3.0/GPL-3.0), which remain subject to their respective open-source licenses.
