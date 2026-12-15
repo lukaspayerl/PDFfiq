@@ -4,7 +4,7 @@
 
 PDFfiq is a free, minimalistic and open-source desktop document workspace for Windows.
 
-Import, combine, organize, annotate and export PDF documents in one modern application - 100% locally without subscriptions or cloud storage.
+Import, combine, organize, annotate and export PDF documents and images in one modern application - 100% locally without subscriptions or cloud storage.
 
 ## Download PDFfiq
 
@@ -16,12 +16,12 @@ Download the latest stable version, extract the ZIP archive, and launch `PDFfiq.
 
 ## Features
 
-### PDF management
-- Import multiple PDF documents.
-- Combine PDF pages into one document.
+### PDF & Image management
+- Import multiple PDF documents and images (`PNG`, `JPG`, `JPEG`, `BMP`, `WebP`, `TIFF`) directly via **Import PDFs / Images**.
+- Convert imported images into PDF pages automatically and combine them with existing PDFs into one document.
 - Remove selected pages using the **✂ Remove Page** tool.
 - Rearrange pages using drag and drop in the sidebar.
-- Preview and zoom into PDF pages (`Zoom -` / `Zoom +`).
+- Preview and zoom into pages (`Zoom -` / `Zoom +`).
 
 ### Text editing and annotations
 - Insert text boxes anywhere on a page and double-click to edit existing text boxes.
@@ -36,15 +36,15 @@ Download the latest stable version, extract the ZIP archive, and launch `PDFfiq.
 - Adjustable line thickness.
 - Delete selected annotations using **Delete Selection** or the `Delete` / `Backspace` key.
 
-### Image tools
-- Insert images (PNG, JPG, JPEG, BMP, WebP) into PDF pages.
-- Move inserted images freely on the page.
+### Image overlays
+- Insert images (`PNG`, `JPG`, `JPEG`, `BMP`, `WebP`) onto existing PDF pages.
+- Move inserted image overlays freely on the page.
 - Preserve inserted images in PDF and DOCX exports.
 
 ### Project management
 - Save editable PDFfiq workspaces as portable `.pdffiq` files.
-- Reopen saved projects even if the original PDFs were moved or deleted.
-- Keep source PDFs, page order, text boxes, images, and annotations together in one self-contained project file.
+- Reopen saved projects even if the original PDFs or images were moved or deleted.
+- Keep source files, page order, text boxes, images, and annotations together in one self-contained project file.
 
 ### Export
 - **PDF:** Merged document with all drawings, transparent highlights, text boxes, and images preserved.
@@ -53,13 +53,11 @@ Download the latest stable version, extract the ZIP archive, and launch `PDFfiq.
 - **PNG and JPG:** High-resolution individual page image exports.
 - **DOC:** Conversion through a local LibreOffice installation (`soffice`).
 
-> **Display tip:** Maximize the PDFfiq window to view all toolbar controls. On smaller screens or high Windows display scaling, if the **Export** button extends past the right edge, choose your format in the top-right dropdown, press `Tab` once, and press `Enter`.
-
 ## Privacy
 
 PDFfiq is designed to process all documents locally on your computer.
 
-Your PDF documents and `.pdffiq` projects are never uploaded to an external cloud service.
+Your PDF documents, images, and `.pdffiq` projects are never uploaded to an external cloud service.
 
 ## Technology
 
