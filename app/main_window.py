@@ -47,6 +47,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".bmp", ".webp", ".tif", ".tiff"}
+
 
 @dataclass
 class PageRecord:
@@ -314,7 +316,7 @@ class PDFCanvas(QWidget):
             painter.drawText(
                 self.rect(),
                 Qt.AlignCenter,
-                "Import one or more PDF files or open a .pdffiq workspace to begin.",
+                "Import PDFs or Images, or open a .pdffiq workspace to begin.",
             )
             return
 
@@ -408,7 +410,7 @@ class MainWindow(QMainWindow):
 
         self._apply_modern_style()
         self._build_ui()
-        self._update_status("Ready. Import PDFs or open a .pdffiq workspace.")
+        self._update_status("Ready. Import PDFs or images, or open a .pdffiq workspace.")
 
     def closeEvent(self, event) -> None:
         if self.is_dirty:
@@ -498,8 +500,8 @@ class MainWindow(QMainWindow):
         main_tb.setMovable(False)
         self.addToolBar(Qt.TopToolBarArea, main_tb)
 
-        act_import = QAction("Import PDFs", self)
-        act_import.triggered.connect(self.import_pdfs)
+        act_import = QAction("Import PDFs / Images", self)
+        act_import.triggered.connect(self.import_files)
         main_tb.addAction(act_import)
 
         act_open_proj = QAction("Open Project", self)
@@ -561,18 +563,8 @@ class MainWindow(QMainWindow):
         act_zoom_in.triggered.connect(lambda: self.adjust_zoom(0.2))
         main_tb.addAction(act_zoom_in)
 
-        main_tb.addSeparator()
-
-        self.export_combo = QComboBox(self)
-        self.export_combo.addItems(["PDF", "DOCX", "DOC (LibreOffice)", "PPTX", "PNG", "JPG"])
-        main_tb.addWidget(self.export_combo)
-
-        act_export = QAction("Export", self)
-        act_export.triggered.connect(self.export_document)
-        main_tb.addAction(act_export)
-
         self.addToolBarBreak(Qt.TopToolBarArea)
-        fmt_tb = QToolBar("Formatting & Style", self)
+        fmt_tb = QToolBar("Formatting & Export", self)
         fmt_tb.setMovable(False)
         self.addToolBar(Qt.TopToolBarArea, fmt_tb)
 
@@ -617,6 +609,17 @@ class MainWindow(QMainWindow):
         self.thickness_spin.setValue(3)
         self.thickness_spin.valueChanged.connect(self._on_thickness_changed)
         fmt_tb.addWidget(self.thickness_spin)
+
+        fmt_tb.addSeparator()
+
+        fmt_tb.addWidget(QLabel(" Export as: "))
+        self.export_combo = QComboBox(self)
+        self.export_combo.addItems(["PDF", "DOCX", "DOC (LibreOffice)", "PPTX", "PNG", "JPG"])
+        fmt_tb.addWidget(self.export_combo)
+
+        act_export = QAction("Export", self)
+        act_export.triggered.connect(self.export_document)
+        fmt_tb.addAction(act_export)
 
         splitter = QSplitter(Qt.Horizontal, self)
         self.setCentralWidget(splitter)
@@ -757,9 +760,12 @@ class MainWindow(QMainWindow):
             self.act_bold.setChecked(bool(ann.get("bold", False)))
             self.act_italic.setChecked(bool(ann.get("italic", False)))
 
-    def import_pdfs(self) -> None:
+    def import_files(self) -> None:
         files, _ = QFileDialog.getOpenFileNames(
-            self, "Import PDF Documents", "", "PDF Files (*.pdf)"
+            self,
+            "Import PDFs or Images",
+            "",
+            "PDF & Image Files (*.pdf *.png *.jpg *.jpeg *.bmp *.webp *.tif *.tiff);;PDF Files (*.pdf);;Images (*.png *.jpg *.jpeg *.bmp *.webp *.tif *.tiff)",
         )
         if not files:
             return
@@ -769,11 +775,19 @@ class MainWindow(QMainWindow):
             src_path = Path(file_str)
             if not src_path.exists():
                 continue
+
             source_id = uuid.uuid4().hex
             cached_pdf = self.temp_dir / f"{source_id}.pdf"
-            shutil.copy2(src_path, cached_pdf)
+            ext = src_path.suffix.lower()
 
             try:
+                if ext in IMAGE_EXTENSIONS:
+                    with fitz.open(str(src_path)) as img_doc:
+                        pdf_bytes = img_doc.convert_to_pdf()
+                    cached_pdf.write_bytes(pdf_bytes)
+                else:
+                    shutil.copy2(src_path, cached_pdf)
+
                 doc = fitz.open(str(cached_pdf))
             except Exception as exc:
                 QMessageBox.warning(self, "Import Error", f"Could not open {src_path.name}:\n{exc}")
@@ -783,11 +797,16 @@ class MainWindow(QMainWindow):
             self.open_docs[source_id] = doc
 
             for idx in range(len(doc)):
+                label = (
+                    f"{src_path.stem} (Image)"
+                    if ext in IMAGE_EXTENSIONS
+                    else f"{src_path.stem} – Page {idx + 1}"
+                )
                 rec = PageRecord(
                     page_uid=uuid.uuid4().hex,
                     source_id=source_id,
                     source_page_index=idx,
-                    display_name=f"{src_path.stem} – Page {idx + 1}",
+                    display_name=label,
                 )
                 self.pages.append(rec)
                 added_pages += 1
@@ -874,10 +893,10 @@ class MainWindow(QMainWindow):
 
     def insert_image_dialog(self) -> None:
         if not self.pages or self.current_page_index < 0:
-            QMessageBox.information(self, "No Page", "Import a PDF page before inserting an image.")
+            QMessageBox.information(self, "No Page", "Import a PDF or image page before inserting an image overlay.")
             return
         img_path, _ = QFileDialog.getOpenFileName(
-            self, "Insert Image", "", "Images (*.png *.jpg *.jpeg *.bmp *.webp)"
+            self, "Insert Image Overlay", "", "Images (*.png *.jpg *.jpeg *.bmp *.webp)"
         )
         if not img_path:
             return
@@ -920,7 +939,7 @@ class MainWindow(QMainWindow):
 
     def save_project(self) -> None:
         if not self.pages:
-            QMessageBox.information(self, "Empty Workspace", "Import at least one PDF before saving.")
+            QMessageBox.information(self, "Empty Workspace", "Import at least one PDF or image before saving.")
             return
 
         default_path = str(self.current_project_path) if self.current_project_path else "workspace.pdffiq"
@@ -1095,7 +1114,7 @@ class MainWindow(QMainWindow):
 
     def export_document(self) -> None:
         if not self.pages:
-            QMessageBox.information(self, "Nothing to Export", "Import at least one PDF page first.")
+            QMessageBox.information(self, "Nothing to Export", "Import at least one PDF or image first.")
             return
 
         choice = self.export_combo.currentText()
