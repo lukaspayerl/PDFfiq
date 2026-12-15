@@ -15,7 +15,7 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
 
-        self.setWindowTitle("PDF Studio")
+        self.setWindowTitle("PDFfiq")
         self.resize(1350, 850)
 
         self.pages = []
