@@ -4,7 +4,7 @@ from app.main_window import MainWindow
 
 if __name__ == "__main__":
     app = QApplication(sys.argv)
-    app.setApplicationName("PDF Studio")
+    app.setApplicationName("PDFfiq")
 
     window = MainWindow()
     window.show()
