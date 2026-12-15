@@ -2,65 +2,91 @@
 
 ### One workspace. Every document. Total control.
 
-PDFfiq is a free, simple, minimalistic, open-source document editor for Windows.
+PDFfiq is a free, minimalistic and open-source desktop document workspace for Windows.
 
-Edit, organize, annotate and convert your documents in one modern desktop application.
+View, organize, combine, annotate and export PDF documents in one modern application.
 
-## Download
+## Download PDFfiq
 
 ### [Download PDFfiq for Windows](https://github.com/lukaspayerl/PDFfiq/releases/latest/download/PDFfiq-Windows.zip)
 
-Download the latest stable Windows version. Extract the ZIP and launch PDFfiq.exe.
+Download the latest stable version, extract the ZIP and launch `PDFfiq.exe`.
 
 [View all releases](https://github.com/lukaspayerl/PDFfiq/releases)
 
 ## Features
 
-### PDF Management
-- Import multiple PDF documents
-- Combine PDFs
-- Remove, extract and rearrange pages
-- Preview and zoom
-- Save and reopen editable projects
+### PDF management
+- Import multiple PDF documents.
+- Combine PDF pages into one document.
+- Remove selected pages using the scissors tool.
+- Rearrange pages using drag and drop.
+- Preview and zoom into PDF pages.
 
-### Text Editing
-- Add new text
-- Edit and replace existing text where supported
-- Change fonts, font sizes and colors
-- Bold, italic and underline
-- Text alignment and formatting
+### Text editing and annotations
+- Insert text boxes.
+- Move and edit inserted text.
+- Change font and font size.
+- Bold and italic formatting.
+- Choose text and drawing colors.
 
-### Image Editing
-- Insert images
-- Move and resize images
-- Crop and rotate images
-- Replace and remove images
+### Drawing tools
+- Freehand pen.
+- Transparent highlighter.
+- Adjustable line thickness.
+- Delete selected annotations.
 
-### Drawing and Annotations
-- Highlighter with different colors
-- Freehand marker and pen
-- Adjustable line thickness
-- Text annotations
-- Eraser and undo
+### Image tools
+- Insert images into PDF pages.
+- Move inserted images.
+- Preserve inserted images in PDF exports.
 
-### Export and Conversion
-- PDF
-- Microsoft Word (DOCX)
-- Microsoft Word (DOC, via LibreOffice)
-- PowerPoint (PPTX)
-- PNG and JPG
+### Project management
+- Save editable PDFfiq workspaces.
+- Reopen saved projects.
+- Keep source PDFs and annotations together in a portable project.
 
-### Privacy
-PDFfiq is designed to work locally.
-Your documents do not need to be uploaded to a cloud service.
+### Export
+- PDF with annotations and inserted objects.
+- DOCX text extraction and basic formatting.
+- PPTX with rendered PDF pages.
+- PNG and JPG page exports.
+- DOC conversion through LibreOffice.
+
+## Privacy
+
+PDFfiq is designed to process documents locally.
+
+Your PDF documents are not uploaded to an external cloud service.
 
 ## Technology
+
 - Python
 - PySide6
 - PyMuPDF
 - python-docx
 - python-pptx
 - Pillow
+- PyInstaller
+
+## Development status
+
+PDFfiq is under active development.
+
+Some advanced features are not yet available, including direct editing of arbitrary existing PDF text, interactive image resizing, full undo/redo and complete Word-style layout reconstruction.
+
+## Contributing
+
+PDFfiq welcomes contributions, bug reports and feature suggestions.
+
+Feel free to fork the project and submit pull requests.
 
 ## License
-TODO
+
+PDFfiq is free and open-source software licensed under
+GNU Affero General Public License v3.0 or later
+(AGPL-3.0-or-later).
+
+See the LICENSE file for the complete license terms.
+
+Third-party dependencies remain subject to their respective licenses.
