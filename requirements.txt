@@ -1,0 +1,5 @@
+PySide6
+PyMuPDF
+python-docx
+python-pptx
+Pillow
