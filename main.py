@@ -2,15 +2,15 @@ import sys
 from PySide6.QtWidgets import QApplication
 from app.main_window import MainWindow
 
-def main():
+
+def main() -> None:
     app = QApplication(sys.argv)
     app.setApplicationName("PDFfiq")
-    app.setOrganizationName("PDFfiq")
-
+    app.setStyle("Fusion")
     window = MainWindow()
     window.show()
+    sys.exit(app.exec())
 
-    return app.exec()
 
 if __name__ == "__main__":
-    sys.exit(main())
+    main()
