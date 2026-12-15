@@ -1,8 +1,6 @@
 import base64
-import copy
 import io
 import json
-import os
 import shutil
 import subprocess
 import tempfile
@@ -14,16 +12,14 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import fitz  # PyMuPDF
 from docx import Document as DocxDocument
-from docx.shared import Inches, Pt, RGBColor
+from docx.shared import Inches, Pt
 from PIL import Image
 from pptx import Presentation
-from pptx.util import Inches as PptxInches
-from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (
     QAction,
     QColor,
     QFont,
-    QIcon,
     QImage,
     QPainter,
     QPainterPath,
@@ -36,8 +32,6 @@ from PySide6.QtWidgets import (
     QComboBox,
     QFileDialog,
     QFontComboBox,
-    QFrame,
-    QHBoxLayout,
     QInputDialog,
     QLabel,
     QListWidget,
@@ -80,7 +74,7 @@ class PDFCanvas(QWidget):
         self.page_width_pt: float = 595.0
         self.page_height_pt: float = 842.0
 
-        self.tool_mode: str = "select"  # select, pen, highlight, text, image
+        self.tool_mode: str = "select"
         self.stroke_color: QColor = QColor("#E53935")
         self.highlight_color: QColor = QColor("#FFEB3B")
         self.text_color: QColor = QColor("#111111")
@@ -395,6 +389,7 @@ class PDFCanvas(QWidget):
                 painter.setBrush(Qt.NoBrush)
                 painter.drawRect(sel_rect)
 
+
 class MainWindow(QMainWindow):
     """Main desktop window for PDFfiq."""
 
@@ -499,7 +494,6 @@ class MainWindow(QMainWindow):
         )
 
     def _build_ui(self) -> None:
-        # Primary Toolbar
         main_tb = QToolBar("Primary Tools", self)
         main_tb.setMovable(False)
         self.addToolBar(Qt.TopToolBarArea, main_tb)
@@ -577,7 +571,6 @@ class MainWindow(QMainWindow):
         act_export.triggered.connect(self.export_document)
         main_tb.addAction(act_export)
 
-        # Secondary Formatting Toolbar
         self.addToolBarBreak(Qt.TopToolBarArea)
         fmt_tb = QToolBar("Formatting & Style", self)
         fmt_tb.setMovable(False)
@@ -625,7 +618,6 @@ class MainWindow(QMainWindow):
         self.thickness_spin.valueChanged.connect(self._on_thickness_changed)
         fmt_tb.addWidget(self.thickness_spin)
 
-        # Central Workspace Splitter
         splitter = QSplitter(Qt.Horizontal, self)
         self.setCentralWidget(splitter)
 
@@ -670,7 +662,7 @@ class MainWindow(QMainWindow):
     def _update_status(self, message: str) -> None:
         self.status_bar.showMessage(message)
 
-def _set_tool(self, tool_name: str) -> None:
+    def _set_tool(self, tool_name: str) -> None:
         self.canvas.tool_mode = tool_name
         self.act_select.setChecked(tool_name == "select")
         self.act_pen.setChecked(tool_name == "pen")
@@ -926,7 +918,7 @@ def _set_tool(self, tool_name: str) -> None:
         else:
             self._update_status("No annotation selected.")
 
-def save_project(self) -> None:
+    def save_project(self) -> None:
         if not self.pages:
             QMessageBox.information(self, "Empty Workspace", "Import at least one PDF before saving.")
             return
@@ -1016,7 +1008,7 @@ def save_project(self) -> None:
         self._refresh_page_list(select_row=0)
         self._update_status(f"Loaded project {proj_path.name} ({len(self.pages)} pages).")
 
-@staticmethod
+    @staticmethod
     def _hex_to_rgb_float(hex_color: str) -> Tuple[float, float, float]:
         c = QColor(hex_color)
         return (c.redF(), c.greenF(), c.blueF())
@@ -1167,7 +1159,6 @@ def save_project(self) -> None:
                             run.bold = bool(flags & 16)
                             run.italic = bool(flags & 2)
 
-                # Embed inserted images on this page into the Word document
                 rec = self.pages[page_idx]
                 for ann in rec.annotations:
                     if ann.get("type") == "image" and ann.get("image_b64"):
@@ -1296,4 +1287,3 @@ def save_project(self) -> None:
             QMessageBox.critical(self, "Export Error", f"Image export failed:\n{exc}")
         finally:
             pdf_doc.close()
-
