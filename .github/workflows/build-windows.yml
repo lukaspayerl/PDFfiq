@@ -1,8 +1,10 @@
-name: Build and Release PDFfiq
+name: Build PDFfiq for Windows
 
 on:
   workflow_dispatch:
   push:
+    branches:
+      - main
     tags:
       - "v*"
 
@@ -17,7 +19,7 @@ jobs:
       - name: Checkout PDFfiq
         uses: actions/checkout@v4
 
-      - name: Install Python
+      - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -26,21 +28,31 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-          pip install pyinstaller
+
+      - name: Check Python syntax
+        run: |
+          python -m compileall -q main.py app
 
       - name: Build PDFfiq
         run: |
-          pyinstaller --noconfirm --clean --onefile --windowed --name PDFfiq --collect-all PySide6 --collect-all pymupdf main.py
+          pyinstaller --noconfirm --clean --onefile --windowed --name PDFfiq --collect-all PySide6 --collect-all pymupdf --collect-all fitz main.py
+
+      - name: Verify executable
+        run: |
+          if (!(Test-Path "dist/PDFfiq.exe")) {
+            throw "PDFfiq.exe was not created."
+          }
 
       - name: Package PDFfiq
         run: |
           Compress-Archive -Path dist/PDFfiq.exe -DestinationPath PDFfiq-Windows.zip
 
-      - name: Upload build artifact
+      - name: Upload Windows artifact
         uses: actions/upload-artifact@v4
         with:
           name: PDFfiq-Windows
           path: PDFfiq-Windows.zip
+          retention-days: 30
 
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
