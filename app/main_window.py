@@ -29,22 +29,25 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QColorDialog,
-    QComboBox,
     QFileDialog,
     QFontComboBox,
+    QHBoxLayout,
     QInputDialog,
     QLabel,
     QListWidget,
     QListWidgetItem,
     QMainWindow,
+    QMenu,
     QMessageBox,
     QScrollArea,
     QSpinBox,
     QSplitter,
     QStatusBar,
     QToolBar,
+    QToolButton,
     QVBoxLayout,
     QWidget,
+    QWidgetAction,
 )
 
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".bmp", ".webp", ".tif", ".tiff"}
@@ -57,14 +60,17 @@ class PageRecord:
     source_id: str
     source_page_index: int
     display_name: str
+    rotation: int = 0
     annotations: List[Dict[str, Any]] = field(default_factory=list)
 
 
 class PDFCanvas(QWidget):
-    """Interactive PDF page renderer supporting pan/select, pen, highlighter, text, and images."""
+    """Interactive PDF page renderer supporting select/move, pen, highlighter, text, and native PDF edits."""
 
     annotation_selected = Signal(object)
     page_modified = Signal()
+    native_text_clicked = Signal(QPointF)
+    native_image_clicked = Signal(QPointF)
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
@@ -76,13 +82,13 @@ class PDFCanvas(QWidget):
         self.page_width_pt: float = 595.0
         self.page_height_pt: float = 842.0
 
-        self.tool_mode: str = "select"
+        self.tool_mode: str = "select"  # select, pen, highlight, text, edit_native_text, edit_native_image
         self.stroke_color: QColor = QColor("#E53935")
         self.highlight_color: QColor = QColor("#FFEB3B")
         self.text_color: QColor = QColor("#111111")
         self.stroke_width: int = 3
         self.font_family: str = "Arial"
-        self.font_size: int = 16
+        self.font_size: int = 14
         self.font_bold: bool = False
         self.font_italic: bool = False
 
@@ -153,7 +159,7 @@ class PDFCanvas(QWidget):
             x = float(ann.get("x", 50))
             y = float(ann.get("y", 50))
             text = ann.get("text", "")
-            fsize = float(ann.get("font_size", 16))
+            fsize = float(ann.get("font_size", 14))
             lines = text.splitlines() or [""]
             max_chars = max(len(line) for line in lines)
             est_w = max(40.0, max_chars * fsize * 0.6)
@@ -166,10 +172,19 @@ class PDFCanvas(QWidget):
                 float(ann.get("width", 150)),
                 float(ann.get("height", 150)),
             )
+        if atype == "redact":
+            return QRectF(
+                float(ann.get("x", 0)),
+                float(ann.get("y", 0)),
+                float(ann.get("width", 10)),
+                float(ann.get("height", 10)),
+            )
         return QRectF()
 
     def hit_test(self, pt: QPointF) -> Optional[Dict[str, Any]]:
         for ann in reversed(self.annotations):
+            if ann.get("type") == "redact":
+                continue
             if self._item_bounds_pt(ann).contains(pt):
                 return ann
         return None
@@ -200,6 +215,14 @@ class PDFCanvas(QWidget):
         if self.base_pixmap is None or event.button() != Qt.LeftButton:
             return
         pt = self._to_pdf_pt(event.position())
+
+        if self.tool_mode == "edit_native_text":
+            self.native_text_clicked.emit(pt)
+            return
+
+        if self.tool_mode == "edit_native_image":
+            self.native_image_clicked.emit(pt)
+            return
 
         if self.tool_mode == "select":
             hit = self.hit_test(pt)
@@ -316,14 +339,29 @@ class PDFCanvas(QWidget):
             painter.drawText(
                 self.rect(),
                 Qt.AlignCenter,
-                "Import PDFs or Images, or open a .pdffiq workspace to begin.",
+                "Open 'File ▾' to import PDFs or Images, or open a .pdffiq workspace.",
             )
             return
 
         painter.drawPixmap(0, 0, self.base_pixmap)
 
+        # Draw redaction masks first so replaced text/images sit cleanly on top
+        for ann in self.annotations:
+            if ann.get("type") == "redact":
+                r_pt = self._item_bounds_pt(ann)
+                target = QRectF(
+                    r_pt.x() * self.zoom,
+                    r_pt.y() * self.zoom,
+                    r_pt.width() * self.zoom,
+                    r_pt.height() * self.zoom,
+                )
+                painter.fillRect(target, QColor(ann.get("fill", "#FFFFFF")))
+
         for ann in self.annotations:
             atype = ann.get("type")
+            if atype == "redact":
+                continue
+
             if atype in ("pen", "highlight"):
                 pts = ann.get("points", [])
                 if len(pts) < 1:
@@ -352,14 +390,14 @@ class PDFCanvas(QWidget):
             elif atype == "text":
                 font = QFont(
                     ann.get("font_family", "Arial"),
-                    max(6, int(round(float(ann.get("font_size", 16)) * self.zoom))),
+                    max(6, int(round(float(ann.get("font_size", 14)) * self.zoom))),
                 )
                 font.setBold(bool(ann.get("bold", False)))
                 font.setItalic(bool(ann.get("italic", False)))
                 painter.setFont(font)
                 painter.setPen(QColor(ann.get("color", "#111111")))
                 pos = self._to_widget_px(QPointF(float(ann.get("x", 50)), float(ann.get("y", 50))))
-                line_height = float(ann.get("font_size", 16)) * 1.3 * self.zoom
+                line_height = float(ann.get("font_size", 14)) * 1.3 * self.zoom
                 for idx, line in enumerate(ann.get("text", "").splitlines()):
                     painter.drawText(
                         QPointF(pos.x(), pos.y() + (idx + 1) * line_height * 0.85),
@@ -393,12 +431,12 @@ class PDFCanvas(QWidget):
 
 
 class MainWindow(QMainWindow):
-    """Main desktop window for PDFfiq."""
+    """Main desktop window for PDFfiq with categorized dropdown menus."""
 
     def __init__(self) -> None:
         super().__init__()
         self.setWindowTitle("PDFfiq – Local PDF Editor & Converter")
-        self.resize(1360, 860)
+        self.resize(1320, 840)
 
         self.temp_dir = Path(tempfile.mkdtemp(prefix="pdffiq_session_"))
         self.source_pdfs: Dict[str, Path] = {}
@@ -410,7 +448,7 @@ class MainWindow(QMainWindow):
 
         self._apply_modern_style()
         self._build_ui()
-        self._update_status("Ready. Import PDFs or images, or open a .pdffiq workspace.")
+        self._update_status("Ready. Click 'File ▾' to import PDFs or Images, or open a .pdffiq workspace.")
 
     def closeEvent(self, event) -> None:
         if self.is_dirty:
@@ -445,16 +483,17 @@ class MainWindow(QMainWindow):
             QToolBar {
                 background-color: #FFFFFF;
                 border-bottom: 1px solid #E2E8F0;
-                spacing: 6px;
-                padding: 6px 10px;
+                spacing: 8px;
+                padding: 6px 12px;
             }
             QToolButton {
-                background-color: transparent;
-                border: 1px solid transparent;
+                background-color: #FFFFFF;
+                border: 1px solid #E2E8F0;
                 border-radius: 6px;
-                padding: 5px 9px;
+                padding: 6px 12px;
                 color: #1E293B;
                 font-size: 13px;
+                font-weight: 500;
             }
             QToolButton:hover {
                 background-color: #F1F5F9;
@@ -465,6 +504,26 @@ class MainWindow(QMainWindow):
                 border-color: #3B82F6;
                 color: #1D4ED8;
                 font-weight: 600;
+            }
+            QToolButton::menu-indicator {
+                subcontrol-position: right center;
+                subcontrol-origin: padding;
+                padding-right: 4px;
+            }
+            QMenu {
+                background-color: #FFFFFF;
+                border: 1px solid #CBD5E1;
+                border-radius: 6px;
+                padding: 6px;
+            }
+            QMenu::item {
+                padding: 6px 20px;
+                border-radius: 4px;
+                color: #1E293B;
+            }
+            QMenu::item:selected {
+                background-color: #2563EB;
+                color: #FFFFFF;
             }
             QListWidget {
                 background-color: #FFFFFF;
@@ -495,132 +554,205 @@ class MainWindow(QMainWindow):
             """
         )
 
+    def _make_dropdown_button(self, label: str, menu: QMenu) -> QToolButton:
+        btn = QToolButton(self)
+        btn.setText(label)
+        btn.setMenu(menu)
+        btn.setPopupMode(QToolButton.InstantPopup)
+        return btn
+
     def _build_ui(self) -> None:
-        main_tb = QToolBar("Primary Tools", self)
-        main_tb.setMovable(False)
-        self.addToolBar(Qt.TopToolBarArea, main_tb)
+        tb = QToolBar("Main Categories", self)
+        tb.setMovable(False)
+        self.addToolBar(Qt.TopToolBarArea, tb)
 
-        act_import = QAction("Import PDFs / Images", self)
+        # 1. File Menu
+        file_menu = QMenu(self)
+        act_import = QAction("Import PDFs / Images...", self)
         act_import.triggered.connect(self.import_files)
-        main_tb.addAction(act_import)
+        file_menu.addAction(act_import)
 
-        act_open_proj = QAction("Open Project", self)
-        act_open_proj.triggered.connect(self.open_project)
-        main_tb.addAction(act_open_proj)
+        act_open = QAction("Open Workspace (.pdffiq)...", self)
+        act_open.triggered.connect(self.open_project)
+        file_menu.addAction(act_open)
 
-        act_save_proj = QAction("Save Project (.pdffiq)", self)
-        act_save_proj.triggered.connect(self.save_project)
-        main_tb.addAction(act_save_proj)
+        act_save = QAction("Save Workspace (.pdffiq)...", self)
+        act_save.triggered.connect(self.save_project)
+        file_menu.addAction(act_save)
 
-        main_tb.addSeparator()
+        tb.addWidget(self._make_dropdown_button("File ▾", file_menu))
 
-        act_scissors = QAction("✂ Remove Page", self)
-        act_scissors.setToolTip("Delete the currently selected page")
+        # 2. Page Menu (Rotate 90° steps & Scissors)
+        page_menu = QMenu(self)
+        act_rot_cw = QAction("Rotate Page +90° (Clockwise)", self)
+        act_rot_cw.triggered.connect(lambda: self.rotate_current_page(90))
+        page_menu.addAction(act_rot_cw)
+
+        act_rot_ccw = QAction("Rotate Page -90° (Counter-Clockwise)", self)
+        act_rot_ccw.triggered.connect(lambda: self.rotate_current_page(-90))
+        page_menu.addAction(act_rot_ccw)
+
+        act_rot_180 = QAction("Rotate Page 180°", self)
+        act_rot_180.triggered.connect(lambda: self.rotate_current_page(180))
+        page_menu.addAction(act_rot_180)
+
+        page_menu.addSeparator()
+
+        act_scissors = QAction("✂ Remove Current Page", self)
         act_scissors.triggered.connect(self.remove_selected_page)
-        main_tb.addAction(act_scissors)
+        page_menu.addAction(act_scissors)
 
-        main_tb.addSeparator()
+        tb.addWidget(self._make_dropdown_button("Page ▾", page_menu))
 
+        # Quick Select/Move toggle button
         self.act_select = QAction("Select / Move", self)
         self.act_select.setCheckable(True)
         self.act_select.setChecked(True)
         self.act_select.triggered.connect(lambda: self._set_tool("select"))
-        main_tb.addAction(self.act_select)
+        tb.addAction(self.act_select)
 
-        self.act_pen = QAction("Pen", self)
-        self.act_pen.setCheckable(True)
-        self.act_pen.triggered.connect(lambda: self._set_tool("pen"))
-        main_tb.addAction(self.act_pen)
+        # 3. Writing Category Dropdown (Insert Text, Edit Existing PDF Text, Font, Size, Style, Color)
+        writing_menu = QMenu(self)
 
-        self.act_highlight = QAction("Highlighter", self)
-        self.act_highlight.setCheckable(True)
-        self.act_highlight.triggered.connect(lambda: self._set_tool("highlight"))
-        main_tb.addAction(self.act_highlight)
-
-        self.act_text = QAction("Insert Text", self)
+        self.act_text = QAction("Insert New Text Box", self)
         self.act_text.setCheckable(True)
         self.act_text.triggered.connect(lambda: self._set_tool("text"))
-        main_tb.addAction(self.act_text)
+        writing_menu.addAction(self.act_text)
 
-        act_image = QAction("Insert Image", self)
-        act_image.triggered.connect(self.insert_image_dialog)
-        main_tb.addAction(act_image)
+        self.act_edit_native_text = QAction("Edit Existing PDF Text (Click Text)", self)
+        self.act_edit_native_text.setCheckable(True)
+        self.act_edit_native_text.triggered.connect(lambda: self._set_tool("edit_native_text"))
+        writing_menu.addAction(self.act_edit_native_text)
 
-        act_del_ann = QAction("Delete Selection", self)
-        act_del_ann.triggered.connect(self.delete_selected_annotation)
-        main_tb.addAction(act_del_ann)
+        writing_menu.addSeparator()
 
-        main_tb.addSeparator()
-
-        act_zoom_out = QAction("Zoom -", self)
-        act_zoom_out.triggered.connect(lambda: self.adjust_zoom(-0.2))
-        main_tb.addAction(act_zoom_out)
-
-        self.zoom_label = QLabel(" 125% ")
-        main_tb.addWidget(self.zoom_label)
-
-        act_zoom_in = QAction("Zoom +", self)
-        act_zoom_in.triggered.connect(lambda: self.adjust_zoom(0.2))
-        main_tb.addAction(act_zoom_in)
-
-        self.addToolBarBreak(Qt.TopToolBarArea)
-        fmt_tb = QToolBar("Formatting & Export", self)
-        fmt_tb.setMovable(False)
-        self.addToolBar(Qt.TopToolBarArea, fmt_tb)
-
-        fmt_tb.addWidget(QLabel("Font: "))
-        self.font_combo = QFontComboBox(self)
+        # Embedded Font & Size controls inside Writing dropdown
+        font_widget = QWidget(self)
+        font_layout = QHBoxLayout(font_widget)
+        font_layout.setContentsMargins(12, 4, 12, 4)
+        font_layout.addWidget(QLabel("Font:"))
+        self.font_combo = QFontComboBox(font_widget)
         self.font_combo.setCurrentFont(QFont("Arial"))
         self.font_combo.currentFontChanged.connect(self._on_font_changed)
-        fmt_tb.addWidget(self.font_combo)
+        font_layout.addWidget(self.font_combo)
+        font_action = QWidgetAction(self)
+        font_action.setDefaultWidget(font_widget)
+        writing_menu.addAction(font_action)
 
-        fmt_tb.addWidget(QLabel(" Size: "))
-        self.font_size_spin = QSpinBox(self)
+        size_widget = QWidget(self)
+        size_layout = QHBoxLayout(size_widget)
+        size_layout.setContentsMargins(12, 4, 12, 4)
+        size_layout.addWidget(QLabel("Text Size:"))
+        self.font_size_spin = QSpinBox(size_widget)
         self.font_size_spin.setRange(6, 96)
-        self.font_size_spin.setValue(16)
+        self.font_size_spin.setValue(14)
         self.font_size_spin.valueChanged.connect(self._on_font_size_changed)
-        fmt_tb.addWidget(self.font_size_spin)
+        size_layout.addWidget(self.font_size_spin)
+        size_action = QWidgetAction(self)
+        size_action.setDefaultWidget(size_widget)
+        writing_menu.addAction(size_action)
 
-        self.act_bold = QAction("B", self)
+        self.act_bold = QAction("Bold", self)
         self.act_bold.setCheckable(True)
-        bold_font = QFont()
-        bold_font.setBold(True)
-        self.act_bold.setFont(bold_font)
         self.act_bold.triggered.connect(self._on_bold_toggled)
-        fmt_tb.addAction(self.act_bold)
+        writing_menu.addAction(self.act_bold)
 
-        self.act_italic = QAction("I", self)
+        self.act_italic = QAction("Italic", self)
         self.act_italic.setCheckable(True)
-        italic_font = QFont()
-        italic_font.setItalic(True)
-        self.act_italic.setFont(italic_font)
         self.act_italic.triggered.connect(self._on_italic_toggled)
-        fmt_tb.addAction(self.act_italic)
+        writing_menu.addAction(self.act_italic)
 
-        fmt_tb.addSeparator()
+        act_text_color = QAction("Text Color...", self)
+        act_text_color.triggered.connect(lambda: self._choose_color("text"))
+        writing_menu.addAction(act_text_color)
 
-        act_color = QAction("Color", self)
-        act_color.triggered.connect(self._choose_color)
-        fmt_tb.addAction(act_color)
+        tb.addWidget(self._make_dropdown_button("Writing ▾", writing_menu))
 
-        fmt_tb.addWidget(QLabel(" Thickness: "))
-        self.thickness_spin = QSpinBox(self)
+        # 4. Draw & Images Category Dropdown
+        draw_menu = QMenu(self)
+
+        self.act_pen = QAction("Freehand Pen", self)
+        self.act_pen.setCheckable(True)
+        self.act_pen.triggered.connect(lambda: self._set_tool("pen"))
+        draw_menu.addAction(self.act_pen)
+
+        self.act_highlight = QAction("Transparent Highlighter", self)
+        self.act_highlight.setCheckable(True)
+        self.act_highlight.triggered.connect(lambda: self._set_tool("highlight"))
+        draw_menu.addAction(self.act_highlight)
+
+        draw_menu.addSeparator()
+
+        thick_widget = QWidget(self)
+        thick_layout = QHBoxLayout(thick_widget)
+        thick_layout.setContentsMargins(12, 4, 12, 4)
+        thick_layout.addWidget(QLabel("Thickness:"))
+        self.thickness_spin = QSpinBox(thick_widget)
         self.thickness_spin.setRange(1, 30)
         self.thickness_spin.setValue(3)
         self.thickness_spin.valueChanged.connect(self._on_thickness_changed)
-        fmt_tb.addWidget(self.thickness_spin)
+        thick_layout.addWidget(self.thickness_spin)
+        thick_action = QWidgetAction(self)
+        thick_action.setDefaultWidget(thick_widget)
+        draw_menu.addAction(thick_action)
 
-        fmt_tb.addSeparator()
+        act_stroke_color = QAction("Pen / Highlighter Color...", self)
+        act_stroke_color.triggered.connect(lambda: self._choose_color("stroke"))
+        draw_menu.addAction(act_stroke_color)
 
-        fmt_tb.addWidget(QLabel(" Export as: "))
-        self.export_combo = QComboBox(self)
-        self.export_combo.addItems(["PDF", "DOCX", "DOC (LibreOffice)", "PPTX", "PNG", "JPG"])
-        fmt_tb.addWidget(self.export_combo)
+        draw_menu.addSeparator()
 
-        act_export = QAction("Export", self)
-        act_export.triggered.connect(self.export_document)
-        fmt_tb.addAction(act_export)
+        act_insert_img = QAction("Insert New Image...", self)
+        act_insert_img.triggered.connect(self.insert_image_dialog)
+        draw_menu.addAction(act_insert_img)
 
+        self.act_edit_native_image = QAction("Replace / Remove Existing PDF Image (Click Image)", self)
+        self.act_edit_native_image.setCheckable(True)
+        self.act_edit_native_image.triggered.connect(lambda: self._set_tool("edit_native_image"))
+        draw_menu.addAction(self.act_edit_native_image)
+
+        draw_menu.addSeparator()
+
+        act_del_ann = QAction("Delete Selected Object", self)
+        act_del_ann.triggered.connect(self.delete_selected_annotation)
+        draw_menu.addAction(act_del_ann)
+
+        tb.addWidget(self._make_dropdown_button("Draw & Images ▾", draw_menu))
+
+        # 5. View / Zoom Menu
+        view_menu = QMenu(self)
+        act_zoom_in = QAction("Zoom In (+20%)", self)
+        act_zoom_in.triggered.connect(lambda: self.adjust_zoom(0.2))
+        view_menu.addAction(act_zoom_in)
+
+        act_zoom_out = QAction("Zoom Out (-20%)", self)
+        act_zoom_out.triggered.connect(lambda: self.adjust_zoom(-0.2))
+        view_menu.addAction(act_zoom_out)
+
+        act_zoom_reset = QAction("Reset Zoom (100%)", self)
+        act_zoom_reset.triggered.connect(self._reset_zoom)
+        view_menu.addAction(act_zoom_reset)
+
+        self.view_btn = self._make_dropdown_button("View (125%) ▾", view_menu)
+        tb.addWidget(self.view_btn)
+
+        # 6. Export Menu (Direct one-click export per format)
+        export_menu = QMenu(self)
+        for fmt_label, fmt_code in [
+            ("Export as PDF (.pdf)...", "PDF"),
+            ("Export as Word (.docx)...", "DOCX"),
+            ("Export as Legacy Word (.doc via LibreOffice)...", "DOC"),
+            ("Export as PowerPoint (.pptx)...", "PPTX"),
+            ("Export Pages as PNG Images...", "PNG"),
+            ("Export Pages as JPG Images...", "JPG"),
+        ]:
+            act = QAction(fmt_label, self)
+            act.triggered.connect(lambda checked=False, code=fmt_code: self.export_by_format(code))
+            export_menu.addAction(act)
+
+        tb.addWidget(self._make_dropdown_button("Export ▾", export_menu))
+
+        # Central Workspace Splitter
         splitter = QSplitter(Qt.Horizontal, self)
         self.setCentralWidget(splitter)
 
@@ -642,6 +774,8 @@ class MainWindow(QMainWindow):
         self.canvas = PDFCanvas(self)
         self.canvas.annotation_selected.connect(self._on_annotation_selected)
         self.canvas.page_modified.connect(self._mark_dirty)
+        self.canvas.native_text_clicked.connect(self._handle_native_text_click)
+        self.canvas.native_image_clicked.connect(self._handle_native_image_click)
 
         self.scroll_area = QScrollArea(splitter)
         self.scroll_area.setWidgetResizable(False)
@@ -650,7 +784,7 @@ class MainWindow(QMainWindow):
 
         splitter.addWidget(sidebar_container)
         splitter.addWidget(self.scroll_area)
-        splitter.setSizes([260, 1100])
+        splitter.setSizes([260, 1060])
 
         self.status_bar = QStatusBar(self)
         self.setStatusBar(self.status_bar)
@@ -671,12 +805,16 @@ class MainWindow(QMainWindow):
         self.act_pen.setChecked(tool_name == "pen")
         self.act_highlight.setChecked(tool_name == "highlight")
         self.act_text.setChecked(tool_name == "text")
+        self.act_edit_native_text.setChecked(tool_name == "edit_native_text")
+        self.act_edit_native_image.setChecked(tool_name == "edit_native_image")
 
         hints = {
-            "select": "Select mode: Click to select objects, drag text/images to move, double-click text to edit.",
-            "pen": "Pen mode: Click and drag on the page to draw freehand.",
-            "highlight": "Highlighter mode: Click and drag to apply transparent highlight strokes.",
-            "text": "Text mode: Click anywhere on the page to insert formatted text.",
+            "select": "Select / Move: Click objects to select, drag text/images to move, double-click text to edit.",
+            "pen": "Freehand Pen: Click and drag on the page to draw.",
+            "highlight": "Highlighter: Click and drag to apply transparent highlight strokes.",
+            "text": "Insert Text: Click anywhere on the page to place a new text box.",
+            "edit_native_text": "Edit Existing PDF Text: Click directly on any existing text in the PDF to modify it.",
+            "edit_native_image": "Edit Existing PDF Image: Click on any embedded image in the PDF to replace or remove it.",
         }
         self._update_status(hints.get(tool_name, ""))
 
@@ -720,24 +858,24 @@ class MainWindow(QMainWindow):
             self._mark_dirty()
             self.canvas.update()
 
-    def _choose_color(self) -> None:
-        initial = self.canvas.stroke_color
-        if self.canvas.tool_mode == "highlight":
-            initial = self.canvas.highlight_color
-        elif self.canvas.tool_mode == "text":
+    def _choose_color(self, target_kind: str) -> None:
+        if target_kind == "text":
             initial = self.canvas.text_color
+        elif self.canvas.tool_mode == "highlight":
+            initial = self.canvas.highlight_color
+        else:
+            initial = self.canvas.stroke_color
 
         chosen = QColorDialog.getColor(initial, self, "Choose Color")
         if not chosen.isValid():
             return
 
-        if self.canvas.tool_mode == "highlight":
-            self.canvas.highlight_color = chosen
-        elif self.canvas.tool_mode == "text":
+        if target_kind == "text":
             self.canvas.text_color = chosen
+        elif self.canvas.tool_mode == "highlight":
+            self.canvas.highlight_color = chosen
         else:
             self.canvas.stroke_color = chosen
-            self.canvas.text_color = chosen
 
         ann = self.canvas.get_selected_annotation()
         if ann is not None:
@@ -754,11 +892,174 @@ class MainWindow(QMainWindow):
             self.font_combo.blockSignals(False)
 
             self.font_size_spin.blockSignals(True)
-            self.font_size_spin.setValue(int(ann.get("font_size", 16)))
+            self.font_size_spin.setValue(int(ann.get("font_size", 14)))
             self.font_size_spin.blockSignals(False)
 
             self.act_bold.setChecked(bool(ann.get("bold", False)))
             self.act_italic.setChecked(bool(ann.get("italic", False)))
+
+    # --- Native PDF Text & Image Editing ---
+
+    def _handle_native_text_click(self, pt: QPointF) -> None:
+        if not (0 <= self.current_page_index < len(self.pages)):
+            return
+        rec = self.pages[self.current_page_index]
+        doc = self.open_docs.get(rec.source_id)
+        if doc is None:
+            return
+
+        pdf_page = doc.load_page(rec.source_page_index)
+        pdf_page.set_rotation(rec.rotation % 360)
+        click_point = fitz.Point(pt.x(), pt.y())
+
+        blocks = pdf_page.get_text("dict").get("blocks", [])
+        matched_line = None
+        for block in blocks:
+            if block.get("type") != 0:
+                continue
+            for line in block.get("lines", []):
+                bbox = fitz.Rect(line["bbox"])
+                if bbox.contains(click_point):
+                    matched_line = line
+                    break
+            if matched_line:
+                break
+
+        if not matched_line:
+            self._update_status("No existing PDF text found at that position. Click directly on a line of text.")
+            return
+
+        spans = matched_line.get("spans", [])
+        old_text = "".join(s.get("text", "") for s in spans).strip()
+        if not old_text:
+            return
+
+        first_span = spans[0] if spans else {}
+        detected_size = max(8, min(72, int(round(first_span.get("size", 12)))))
+        flags = int(first_span.get("flags", 0))
+        is_bold = bool(flags & 16)
+        is_italic = bool(flags & 2)
+
+        new_text, ok = QInputDialog.getMultiLineText(
+            self, "Edit Existing PDF Text", "Modify extracted PDF text:", old_text
+        )
+        if not ok:
+            return
+
+        bbox = fitz.Rect(matched_line["bbox"])
+        # Add a white redaction cover over the original text bounding box
+        redact_ann = {
+            "id": uuid.uuid4().hex,
+            "type": "redact",
+            "x": float(bbox.x0) - 1.0,
+            "y": float(bbox.y0) - 1.0,
+            "width": float(bbox.width) + 2.0,
+            "height": float(bbox.height) + 2.0,
+            "fill": "#FFFFFF",
+        }
+        rec.annotations.append(redact_ann)
+
+        if new_text.strip():
+            text_ann = {
+                "id": uuid.uuid4().hex,
+                "type": "text",
+                "x": float(bbox.x0),
+                "y": float(bbox.y0),
+                "text": new_text,
+                "font_family": self.font_combo.currentFont().family(),
+                "font_size": detected_size,
+                "bold": is_bold,
+                "italic": is_italic,
+                "color": self.canvas.text_color.name(),
+            }
+            rec.annotations.append(text_ann)
+            self.canvas.selected_id = text_ann["id"]
+
+        self._set_tool("select")
+        self._mark_dirty()
+        self.canvas.update()
+        self._update_status("Updated existing PDF text. You can drag or restyle it in 'Writing ▾'.")
+
+    def _handle_native_image_click(self, pt: QPointF) -> None:
+        if not (0 <= self.current_page_index < len(self.pages)):
+            return
+        rec = self.pages[self.current_page_index]
+        doc = self.open_docs.get(rec.source_id)
+        if doc is None:
+            return
+
+        pdf_page = doc.load_page(rec.source_page_index)
+        pdf_page.set_rotation(rec.rotation % 360)
+        click_point = fitz.Point(pt.x(), pt.y())
+
+        target_rect: Optional[fitz.Rect] = None
+        for img_info in pdf_page.get_images(full=True):
+            xref = img_info[0]
+            for r in pdf_page.get_image_rects(xref):
+                if r.contains(click_point):
+                    target_rect = r
+                    break
+            if target_rect is not None:
+                break
+
+        if target_rect is None:
+            self._update_status("No embedded PDF image found at that position. Click directly on an image.")
+            return
+
+        reply = QMessageBox.question(
+            self,
+            "Edit Existing PDF Image",
+            "Do you want to replace this image with a new file?\n(Click 'No' to simply remove/white-out this image.)",
+            QMessageBox.Yes | QMessageBox.No | QMessageBox.Cancel,
+            QMessageBox.Yes,
+        )
+        if reply == QMessageBox.Cancel:
+            return
+
+        # Mask the original embedded PDF image
+        redact_ann = {
+            "id": uuid.uuid4().hex,
+            "type": "redact",
+            "x": float(target_rect.x0),
+            "y": float(target_rect.y0),
+            "width": float(target_rect.width),
+            "height": float(target_rect.height),
+            "fill": "#FFFFFF",
+        }
+        rec.annotations.append(redact_ann)
+
+        if reply == QMessageBox.Yes:
+            img_path, _ = QFileDialog.getOpenFileName(
+                self, "Choose Replacement Image", "", "Images (*.png *.jpg *.jpeg *.bmp *.webp)"
+            )
+            if img_path:
+                try:
+                    with Image.open(img_path) as im:
+                        im = im.convert("RGBA")
+                        buf = io.BytesIO()
+                        im.save(buf, format="PNG")
+                        b64_str = base64.b64encode(buf.getvalue()).decode("ascii")
+
+                    new_img_ann = {
+                        "id": uuid.uuid4().hex,
+                        "type": "image",
+                        "x": float(target_rect.x0),
+                        "y": float(target_rect.y0),
+                        "width": float(target_rect.width),
+                        "height": float(target_rect.height),
+                        "image_b64": b64_str,
+                    }
+                    rec.annotations.append(new_img_ann)
+                    self.canvas.selected_id = new_img_ann["id"]
+                except Exception as exc:
+                    QMessageBox.warning(self, "Image Error", f"Failed to load replacement image:\n{exc}")
+
+        self._set_tool("select")
+        self._mark_dirty()
+        self.canvas.update()
+        self._update_status("Updated existing PDF image.")
+
+    # --- File Import, Page Rotation & Management ---
 
     def import_files(self) -> None:
         files, _ = QFileDialog.getOpenFileNames(
@@ -807,6 +1108,7 @@ class MainWindow(QMainWindow):
                     source_id=source_id,
                     source_page_index=idx,
                     display_name=label,
+                    rotation=0,
                 )
                 self.pages.append(rec)
                 added_pages += 1
@@ -816,11 +1118,21 @@ class MainWindow(QMainWindow):
             self._mark_dirty()
             self._update_status(f"Imported {added_pages} page(s). Total pages: {len(self.pages)}.")
 
+    def rotate_current_page(self, delta_deg: int) -> None:
+        if not self.pages or self.current_page_index < 0:
+            return
+        rec = self.pages[self.current_page_index]
+        rec.rotation = (rec.rotation + delta_deg) % 360
+        self._refresh_page_list(select_row=self.current_page_index)
+        self._mark_dirty()
+        self._update_status(f"Rotated page to {rec.rotation}°.")
+
     def _refresh_page_list(self, select_row: int = 0) -> None:
         self.page_list.blockSignals(True)
         self.page_list.clear()
         for idx, page in enumerate(self.pages):
-            item = QListWidgetItem(f"{idx + 1}. {page.display_name}")
+            rot_suffix = f" [{page.rotation}°]" if page.rotation % 360 != 0 else ""
+            item = QListWidgetItem(f"{idx + 1}. {page.display_name}{rot_suffix}")
             item.setData(Qt.UserRole, page.page_uid)
             self.page_list.addItem(item)
         self.page_list.blockSignals(False)
@@ -865,7 +1177,13 @@ class MainWindow(QMainWindow):
         if new_zoom == self.canvas.zoom:
             return
         self.canvas.zoom = new_zoom
-        self.zoom_label.setText(f" {int(round(new_zoom * 100))}% ")
+        self.view_btn.setText(f"View ({int(round(new_zoom * 100))}%) ▾")
+        if 0 <= self.current_page_index < len(self.pages):
+            self._render_page(self.current_page_index)
+
+    def _reset_zoom(self) -> None:
+        self.canvas.zoom = 1.0
+        self.view_btn.setText("View (100%) ▾")
         if 0 <= self.current_page_index < len(self.pages):
             self._render_page(self.current_page_index)
 
@@ -879,6 +1197,7 @@ class MainWindow(QMainWindow):
             return
 
         pdf_page = doc.load_page(rec.source_page_index)
+        pdf_page.set_rotation(rec.rotation % 360)
         rect = pdf_page.rect
         mat = fitz.Matrix(self.canvas.zoom, self.canvas.zoom)
         pix = pdf_page.get_pixmap(matrix=mat, alpha=False)
@@ -933,9 +1252,11 @@ class MainWindow(QMainWindow):
 
     def delete_selected_annotation(self) -> None:
         if self.canvas.delete_selected():
-            self._update_status("Selected annotation removed.")
+            self._update_status("Selected object removed.")
         else:
-            self._update_status("No annotation selected.")
+            self._update_status("No object selected.")
+
+    # --- Portable Project Save & Open ---
 
     def save_project(self) -> None:
         if not self.pages:
@@ -955,7 +1276,7 @@ class MainWindow(QMainWindow):
         used_sources = {p.source_id for p in self.pages}
 
         manifest = {
-            "version": 1,
+            "version": 2,
             "sources": {sid: f"sources/{sid}.pdf" for sid in used_sources},
             "pages": [
                 {
@@ -963,6 +1284,7 @@ class MainWindow(QMainWindow):
                     "source_id": p.source_id,
                     "source_page_index": p.source_page_index,
                     "display_name": p.display_name,
+                    "rotation": p.rotation,
                     "annotations": p.annotations,
                 }
                 for p in self.pages
@@ -1014,6 +1336,7 @@ class MainWindow(QMainWindow):
                             source_id=pdata["source_id"],
                             source_page_index=int(pdata["source_page_index"]),
                             display_name=pdata.get("display_name", "Page"),
+                            rotation=int(pdata.get("rotation", 0)),
                             annotations=pdata.get("annotations", []),
                         )
                     )
@@ -1027,13 +1350,15 @@ class MainWindow(QMainWindow):
         self._refresh_page_list(select_row=0)
         self._update_status(f"Loaded project {proj_path.name} ({len(self.pages)} pages).")
 
+    # --- Composition & Multi-Format Export ---
+
     @staticmethod
     def _hex_to_rgb_float(hex_color: str) -> Tuple[float, float, float]:
         c = QColor(hex_color)
         return (c.redF(), c.greenF(), c.blueF())
 
     def _build_composited_pdf(self) -> fitz.Document:
-        """Builds a single merged PyMuPDF document containing all pages, strokes, text, and images."""
+        """Builds a merged PyMuPDF document containing rotated pages, redactions, strokes, text, and images."""
         out_doc = fitz.open()
 
         for rec in self.pages:
@@ -1046,9 +1371,28 @@ class MainWindow(QMainWindow):
                 to_page=rec.source_page_index,
             )
             page = out_doc[-1]
+            if rec.rotation % 360 != 0:
+                page.set_rotation(rec.rotation % 360)
 
+            # 1. Apply redactions first for edited native text/images
+            for ann in rec.annotations:
+                if ann.get("type") == "redact":
+                    r = fitz.Rect(
+                        float(ann.get("x", 0)),
+                        float(ann.get("y", 0)),
+                        float(ann.get("x", 0)) + float(ann.get("width", 10)),
+                        float(ann.get("y", 0)) + float(ann.get("height", 10)),
+                    )
+                    page.add_redact_annot(r, fill=self._hex_to_rgb_float(ann.get("fill", "#FFFFFF")))
+            if any(a.get("type") == "redact" for a in rec.annotations):
+                page.apply_redactions()
+
+            # 2. Apply strokes, text, and images
             for ann in rec.annotations:
                 atype = ann.get("type")
+                if atype == "redact":
+                    continue
+
                 if atype in ("pen", "highlight"):
                     pts = ann.get("points", [])
                     if len(pts) < 2:
@@ -1073,7 +1417,7 @@ class MainWindow(QMainWindow):
                 elif atype == "text":
                     x = float(ann.get("x", 50))
                     y = float(ann.get("y", 50))
-                    fsize = float(ann.get("font_size", 16))
+                    fsize = float(ann.get("font_size", 14))
                     bold = bool(ann.get("bold", False))
                     italic = bool(ann.get("italic", False))
                     rgb = self._hex_to_rgb_float(ann.get("color", "#111111"))
@@ -1112,18 +1456,16 @@ class MainWindow(QMainWindow):
 
         return out_doc
 
-    def export_document(self) -> None:
+    def export_by_format(self, choice: str) -> None:
         if not self.pages:
             QMessageBox.information(self, "Nothing to Export", "Import at least one PDF or image first.")
             return
-
-        choice = self.export_combo.currentText()
 
         if choice == "PDF":
             self._export_pdf()
         elif choice == "DOCX":
             self._export_docx()
-        elif choice == "DOC (LibreOffice)":
+        elif choice == "DOC":
             self._export_doc_libreoffice()
         elif choice == "PPTX":
             self._export_pptx()
