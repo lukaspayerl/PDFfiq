@@ -1,16 +1,16 @@
 # PDFfiq
 
-PDFfiq is a free, minimalistic and open-source desktop document workspace for Windows.
+PDFfiq is a Windows application for working with PDF documents and images.
 
-Import, combine, organize, rotate, annotate, edit and export PDF documents and images in one modern application - 100% locally without subscriptions or cloud storage.
+It allows you to import, combine, organize, edit and export documents. All processing happens locally on your computer.
 
-## Download PDFfiq
+## Download
 
 ### [Download PDFfiq for Windows](https://github.com/lukaspayerl/PDFfiq/releases/latest/download/PDFfiq-Windows.zip)
 
-Download the latest stable version, extract the ZIP archive, and launch `PDFfiq.exe`.
+Extract the ZIP file and run PDFfiq.exe.
 
-[View all releases](https://github.com/lukaspayerl/PDFfiq/releases)
+[All releases](https://github.com/lukaspayerl/PDFfiq/releases)
 
 ## Features
 
@@ -21,7 +21,7 @@ All tools are organized into compact dropdown menus (`File ▾`, `Page ▾`, `Se
 - **Import & Combine:** Import multiple PDF documents and images (`PNG`, `JPG`, `JPEG`, `BMP`, `WebP`, `TIFF`) and combine them into a single workspace.
 - **Image-to-PDF Conversion:** Automatically convert imported images into PDF pages.
 - **Rotate Pages:** Rotate individual pages in **90° steps** (`+90°`, `-90°`, `180°`, up to a full `360°` cycle), preserved in previews and exports.
-- **Remove & Reorder:** Delete selected pages using **✂ Remove Page** or rearrange page order via drag and drop in the sidebar.
+- **Remove & Reorder:** Delete selected pages using **Remove Page** or rearrange page order via drag and drop in the sidebar.
 - **Zoom Controls (`View ▾`):** Zoom in (`+20%`), zoom out (`-20%`), or reset to `100%`.
 
 ### Writing & Existing PDF Text Editing (`Writing ▾`)
@@ -50,9 +50,7 @@ All tools are organized into compact dropdown menus (`File ▾`, `Page ▾`, `Se
 
 ## Privacy
 
-PDFfiq processes all documents 100% locally on your computer.
-
-Your PDF documents, images, and `.pdffiq` projects are never uploaded to an external cloud service.
+All documents are processed locally. No cloud storage or uploads are used.
 
 ## Technology
 
@@ -63,9 +61,3 @@ Your PDF documents, images, and `.pdffiq` projects are never uploaded to an exte
 - python-pptx
 - Pillow
 - PyInstaller
-
-## Usage & License
-
-PDFfiq is free and open-source software licensed under the **GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`)** - you are free to download, use, modify and share it under the terms of the AGPL-3.0 license (`https://www.gnu.org/licenses/agpl-3.0.txt`).
-
-Third-party dependencies (including PyMuPDF under AGPL-3.0 and PySide6 under LGPL-3.0/GPL-3.0) remain subject to their respective open-source licenses.
